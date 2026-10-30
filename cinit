@@ -1,0 +1,453 @@
+#!/bin/sh
+#
+# cinit - start a new c project the way i like them
+#
+#   cinit name          a program, builds build/debug/name
+#   cinit --lib name    a library, builds build/debug/libname.a and .so
+#
+# every template file is a quoted heredoc below, @NAME@ and @UPPER@ get
+# swapped for the project name on the way out
+
+set -e
+
+print_usage_and_exit()
+{
+    echo "usage: cinit [--lib] <name>" >&2
+    exit 1
+}
+
+kind=bin
+
+if [ "$1" = "--lib" ]
+then
+    kind=lib
+    shift
+fi
+
+[ $# -eq 1 ] || print_usage_and_exit
+
+name=$1
+
+# a library name ends up in function names, so it has to be a c identifier
+case $kind in
+    bin) pattern='^[a-z][a-z0-9_-]*$' ;;
+    lib) pattern='^[a-z][a-z0-9_]*$' ;;
+esac
+
+if ! echo "$name" | grep -q "$pattern"
+then
+    echo "cinit: '$name' isn't a good $kind name, use lowercase letters, digits and _" >&2
+    exit 1
+fi
+
+if [ -e "$name" ]
+then
+    echo "cinit: '$name' already exists" >&2
+    exit 1
+fi
+
+upper=$(echo "$name" | tr 'a-z-' 'A-Z_')
+
+# reads a template from stdin and writes it to $1 inside the project,
+# the path gets the same swap so src/@NAME@.c becomes src/name.c
+write()
+{
+    path=$name/$(echo "$1" | sed "s/@NAME@/$name/g")
+
+    mkdir -p "$(dirname "$path")"
+    sed -e "s/@NAME@/$name/g" -e "s/@UPPER@/$upper/g" > "$path"
+}
+
+
+#
+# shared by both kinds
+#
+
+write .gitignore <<'EOF'
+/build
+EOF
+
+write .clang-format <<'EOF'
+# braces on their own lines, 4 spaces, no line length limit,
+# and short one line guards like `if (x) return;` stay on one line
+BasedOnStyle: LLVM
+Language: Cpp
+IndentWidth: 4
+ColumnLimit: 0
+BreakBeforeBraces: Allman
+PointerAlignment: Left
+IndentCaseLabels: true
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: None
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: true
+AlignConsecutiveDeclarations:
+  Enabled: true
+  AlignFunctionDeclarations: false
+AlignConsecutiveMacros: true
+AlignTrailingComments:
+  Kind: Leave
+Cpp11BracedListStyle: false
+SortIncludes: Never
+MaxEmptyLinesToKeep: 1
+EOF
+
+write .clang-tidy <<'EOF'
+# bug finding checks only, nothing that argues about style
+Checks: >
+  -*,
+  clang-analyzer-*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  cert-err33-c,
+  portability-*
+WarningsAsErrors: '*'
+EOF
+
+write tests/check.h <<'EOF'
+#ifndef CHECK_H
+#define CHECK_H
+
+#include <stdio.h>
+
+/* a tiny stand in for a test framework. each tests/test_*.c is its own
+   program, a failed CHECK prints where it failed and keeps going, and
+   main returns CHECKS_RESULT so make test knows if anything failed */
+
+static int check_failures = 0;
+
+#define CHECK(condition)                                                                        \
+    do                                                                                          \
+    {                                                                                           \
+        if (!(condition))                                                                       \
+        {                                                                                       \
+            (void)fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__, __LINE__, #condition); \
+            check_failures++;                                                                   \
+        }                                                                                       \
+    } while (0)
+
+#define CHECKS_RESULT (check_failures == 0 ? 0 : 1)
+
+#endif
+EOF
+
+
+#
+# a program
+#
+
+if [ $kind = bin ]
+then
+
+write Makefile <<'EOF'
+NAME = @NAME@
+
+CC     = gcc
+CFLAGS = -ansi -pedantic-errors -Wall -Wextra -Werror -Wshadow -Wconversion -Wstrict-prototypes -Wmissing-prototypes
+LDLIBS =
+
+# make is a debug build with the sanitizers on, make release is the fast one
+MODE = debug
+
+ifeq ($(MODE), release)
+    CFLAGS += -O2 -DNDEBUG
+else
+    CFLAGS  += -g -O0 -fsanitize=address,undefined -fno-omit-frame-pointer
+    LDFLAGS += -fsanitize=address,undefined
+endif
+
+BUILD = build/$(MODE)
+OBJS  = $(patsubst src/%.c, $(BUILD)/%.o, $(wildcard src/*.c))
+TESTS = $(patsubst tests/%.c, $(BUILD)/tests/%, $(wildcard tests/test_*.c))
+FILES = $(wildcard src/*.[ch] tests/*.[ch])
+
+$(BUILD)/$(NAME): $(OBJS)
+	$(CC) $(LDFLAGS) $(OBJS) -o $@ $(LDLIBS)
+
+# -MMD writes a .d file next to each .o listing the headers it included
+$(BUILD)/%.o: src/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+
+-include $(OBJS:.o=.d)
+
+# a test links every object except main.o, so it can call anything in src
+$(BUILD)/tests/%: tests/%.c $(filter-out $(BUILD)/main.o, $(OBJS))
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -I src $(LDFLAGS) $^ -o $@ $(LDLIBS)
+
+release:
+	$(MAKE) MODE=release
+
+run: $(BUILD)/$(NAME)
+	./$(BUILD)/$(NAME) $(ARGS)
+
+test: $(TESTS)
+	@failed=0; for t in $(TESTS); do if ./$$t; then echo "pass  $$t"; else echo "FAIL  $$t"; failed=1; fi; done; exit $$failed
+
+fmt:
+	clang-format -i $(FILES)
+
+check-fmt:
+	clang-format --dry-run --Werror $(FILES)
+
+lint:
+	clang-tidy --quiet $(FILES) -- -ansi -I src
+
+# everything ci would run
+check: check-fmt lint test
+
+clean:
+	rm -rf build
+
+.PHONY: release run test fmt check-fmt lint check clean
+EOF
+
+write README.md <<'EOF'
+# @NAME@
+
+    make                 debug build with address and undefined behavior sanitizers
+    make release         optimized build
+    make run ARGS="..."  build and run
+    make test            build and run every tests/test_*.c
+    make fmt             format everything with clang-format
+    make check           check formatting, lint, and test
+
+binaries land in `build/debug/` and `build/release/`.
+EOF
+
+write src/main.c <<'EOF'
+#include <stdio.h>
+
+int main(void)
+{
+    printf("hello from @NAME@\n");
+
+    return 0;
+}
+EOF
+
+write tests/test_example.c <<'EOF'
+#include "check.h"
+
+int main(void)
+{
+    CHECK(1 + 1 == 2);
+
+    return CHECKS_RESULT;
+}
+EOF
+
+fi
+
+
+#
+# a library
+#
+
+if [ $kind = lib ]
+then
+
+write Makefile <<'EOF'
+NAME    = @NAME@
+VERSION = 0.1.0
+
+CC     = gcc
+CFLAGS = -ansi -pedantic-errors -Wall -Wextra -Werror -Wshadow -Wconversion -Wstrict-prototypes -Wmissing-prototypes -fPIC -I include
+LDLIBS =
+
+# where make install puts things, DESTDIR is for packagers staging an install
+PREFIX = /usr/local
+DESTDIR =
+
+# make is a debug build with the sanitizers on, make release is the fast one
+MODE = debug
+
+ifeq ($(MODE), release)
+    CFLAGS += -O2 -DNDEBUG
+else
+    CFLAGS  += -g -O0 -fsanitize=address,undefined -fno-omit-frame-pointer
+    LDFLAGS += -fsanitize=address,undefined
+endif
+
+BUILD = build/$(MODE)
+OBJS  = $(patsubst src/%.c, $(BUILD)/%.o, $(wildcard src/*.c))
+TESTS = $(patsubst tests/%.c, $(BUILD)/tests/%, $(wildcard tests/test_*.c))
+FILES = $(wildcard include/$(NAME)/*.h src/*.[ch] tests/*.[ch])
+
+all: $(BUILD)/lib$(NAME).a $(BUILD)/lib$(NAME).so
+
+$(BUILD)/lib$(NAME).a: $(OBJS)
+	ar rcs $@ $(OBJS)
+
+$(BUILD)/lib$(NAME).so: $(OBJS)
+	$(CC) -shared $(LDFLAGS) $(OBJS) -o $@ $(LDLIBS)
+
+# -MMD writes a .d file next to each .o listing the headers it included
+$(BUILD)/%.o: src/%.c
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+
+-include $(OBJS:.o=.d)
+
+# tests link the static library, the same way a user's program would
+$(BUILD)/tests/%: tests/%.c $(BUILD)/lib$(NAME).a
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LDLIBS)
+
+release:
+	$(MAKE) MODE=release
+
+test: $(TESTS)
+	@failed=0; for t in $(TESTS); do if ./$$t; then echo "pass  $$t"; else echo "FAIL  $$t"; failed=1; fi; done; exit $$failed
+
+fmt:
+	clang-format -i $(FILES)
+
+check-fmt:
+	clang-format --dry-run --Werror $(FILES)
+
+lint:
+	clang-tidy --quiet $(FILES) -- -ansi -I include
+
+# everything ci would run
+check: check-fmt lint test
+
+$(NAME).pc: $(NAME).pc.in
+	sed -e 's|@PREFIX@|$(PREFIX)|' -e 's|@VERSION@|$(VERSION)|' $(NAME).pc.in > $@
+
+# installs the release build, never the sanitized one
+install: $(NAME).pc
+	$(MAKE) MODE=release
+	install -d $(DESTDIR)$(PREFIX)/include/$(NAME) $(DESTDIR)$(PREFIX)/lib/pkgconfig
+	install -m 644 include/$(NAME)/*.h $(DESTDIR)$(PREFIX)/include/$(NAME)
+	install -m 644 build/release/lib$(NAME).a build/release/lib$(NAME).so $(DESTDIR)$(PREFIX)/lib
+	install -m 644 $(NAME).pc $(DESTDIR)$(PREFIX)/lib/pkgconfig
+	rm $(NAME).pc
+
+uninstall:
+	rm -rf $(DESTDIR)$(PREFIX)/include/$(NAME)
+	rm -f $(DESTDIR)$(PREFIX)/lib/lib$(NAME).a $(DESTDIR)$(PREFIX)/lib/lib$(NAME).so $(DESTDIR)$(PREFIX)/lib/pkgconfig/$(NAME).pc
+
+clean:
+	rm -rf build $(NAME).pc
+
+.PHONY: all release test fmt check-fmt lint check install uninstall clean
+EOF
+
+write @NAME@.pc.in <<'EOF'
+prefix=@PREFIX@
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: @NAME@
+Description: @NAME@
+Version: @VERSION@
+Cflags: -I${includedir}
+Libs: -L${libdir} -l@NAME@
+EOF
+
+write README.md <<'EOF'
+# @NAME@
+
+    make                 debug build with address and undefined behavior sanitizers
+    make release         optimized build
+    make test            build and run every tests/test_*.c against the library
+    make fmt             format everything with clang-format
+    make check           check formatting, lint, and test
+    make install         install the release build to PREFIX (/usr/local)
+
+use it from another project with
+
+    #include <@NAME@/@NAME@.h>
+
+    cc main.c $(pkg-config --cflags --libs @NAME@)
+
+## conventions
+
+- everything public is in `include/@NAME@/` and starts with `@NAME@_`
+- everything else is `static`, or lives in a header under `src/`
+- no global state, every call takes the `struct @NAME@*` it works on
+EOF
+
+write include/@NAME@/@NAME@.h <<'EOF'
+#ifndef @UPPER@_H
+#define @UPPER@_H
+
+/* the library's whole state lives in here. its fields are private to
+   src/, callers only ever hold a pointer to one */
+struct @NAME@;
+
+struct @NAME@* @NAME@_create(void);
+void @NAME@_destroy(struct @NAME@* @NAME@);
+
+void @NAME@_add(struct @NAME@* @NAME@, long amount);
+long @NAME@_total(struct @NAME@* @NAME@);
+
+#endif
+EOF
+
+write src/@NAME@.c <<'EOF'
+#include <stdlib.h>
+
+#include "@NAME@/@NAME@.h"
+
+struct @NAME@
+{
+    long total;
+};
+
+struct @NAME@* @NAME@_create(void)
+{
+    return calloc(1, sizeof(struct @NAME@));
+}
+
+void @NAME@_destroy(struct @NAME@* @NAME@)
+{
+    free(@NAME@);
+}
+
+void @NAME@_add(struct @NAME@* @NAME@, long amount)
+{
+    @NAME@->total += amount;
+}
+
+long @NAME@_total(struct @NAME@* @NAME@)
+{
+    return @NAME@->total;
+}
+EOF
+
+write tests/test_@NAME@.c <<'EOF'
+#include <@NAME@/@NAME@.h>
+
+#include "check.h"
+
+int main(void)
+{
+    struct @NAME@* @NAME@ = @NAME@_create();
+
+    CHECK(@NAME@ != NULL);
+    CHECK(@NAME@_total(@NAME@) == 0);
+
+    @NAME@_add(@NAME@, 2);
+    @NAME@_add(@NAME@, 3);
+    CHECK(@NAME@_total(@NAME@) == 5);
+
+    @NAME@_destroy(@NAME@);
+
+    return CHECKS_RESULT;
+}
+EOF
+
+fi
+
+
+#
+# done
+#
+
+git init -q "$name"
+
+echo "made $kind project $name/, cd $name && make test"
