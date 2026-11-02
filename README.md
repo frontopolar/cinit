@@ -51,3 +51,7 @@ except `main.o`, a library's tests link the static library
 ## needs
 
 gcc, gnu make, clang-format and clang-tidy
+
+## license
+
+0BSD, see LICENSE. projects cinit makes are yours, no credit needed
