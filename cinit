@@ -2,27 +2,25 @@
 #
 # cinit - start a new c project the way i like them
 #
-#   cinit name          a program, builds build/debug/name
-#   cinit --lib name    a library, builds build/debug/libname.a and .so
+#   cinit name             a program, builds build/debug/name
+#   cinit --lib name       a library, builds build/debug/libname.a and .so
+#   cinit --systemd name   a foreground program with a systemd unit
 #
-# every template file is a quoted heredoc below, @NAME@ and @UPPER@ get
-# swapped for the project name on the way out
+# templates use quoted heredocs. render fills in their placeholders.
 
 set -e
 
 print_usage_and_exit()
 {
-    echo "usage: cinit [--lib] <name>" >&2
+    echo "usage: cinit [--lib | --systemd] <name>" >&2
     exit 1
 }
 
-kind=bin
-
-if [ "$1" = "--lib" ]
-then
-    kind=lib
-    shift
-fi
+case ${1-} in
+    --lib)     kind=lib; shift ;;
+    --systemd) kind=systemd; shift ;;
+    *)         kind=bin ;;
+esac
 
 [ $# -eq 1 ] || print_usage_and_exit
 
@@ -54,7 +52,14 @@ then
     exit 1
 fi
 
+service_user=
 upper=$(echo "$name" | tr 'a-z-' 'A-Z_')
+
+render()
+{
+    sed -e "s/@NAME@/$name/g" -e "s/@UPPER@/$upper/g" \
+        -e "s/@SERVICE_USER@/$service_user/g"
+}
 
 # reads a template from stdin and writes it to $1 inside the project,
 # the path gets the same swap so src/@NAME@.c becomes src/name.c
@@ -63,7 +68,7 @@ write()
     path=$name/$(echo "$1" | sed "s/@NAME@/$name/g")
 
     mkdir -p "$(dirname "$path")"
-    sed -e "s/@NAME@/$name/g" -e "s/@UPPER@/$upper/g" > "$path"
+    render > "$path"
 }
 
 
@@ -143,7 +148,7 @@ EOF
 # a program
 #
 
-if [ $kind = bin ]
+if [ "$kind" != lib ]
 then
 
 write Makefile <<'EOF'
@@ -224,6 +229,140 @@ write README.md <<'EOF'
 binaries land in `build/debug/` and `build/release/`.
 EOF
 
+if [ "$kind" = systemd ]
+then
+
+# The POSIX feature-test macro exposes sigwait in strict C89 mode.
+cat >> "$name/.clang-tidy" <<'EOF'
+CheckOptions:
+  bugprone-reserved-identifier.AllowedIdentifiers: '^_POSIX_C_SOURCE$'
+EOF
+
+# Dynamic account names have a 31 character limit. For longer names,
+# let systemd derive the account from the unit name.
+if [ "${#name}" -le 27 ]; then service_user="User=svc-$name"; fi
+
+write systemd/@NAME@.service <<'EOF'
+# Managed by @NAME@ install-systemd
+[Unit]
+Description=@NAME@
+
+[Service]
+Type=exec
+ExecStart=/usr/local/libexec/@NAME@
+DynamicUser=yes
+@SERVICE_USER@
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat >> "$name/Makefile" <<'EOF'
+
+# Build the release as your normal user before installing it system-wide.
+unit = $(NAME).service
+unitfile = $(DESTDIR)/etc/systemd/system/$(unit)
+program = /usr/local/libexec/$(NAME)
+marker = \# Managed by $(NAME) install-systemd
+
+# Avoid replacing or stopping an unrelated service with the same name.
+check-systemd-paths:
+	@if test -e "$(unitfile)" || test -e "$(DESTDIR)$(program)"; then \
+	    grep -Fxq '$(marker)' "$(unitfile)" || \
+	        { echo "conflicting installation for $(unit)" >&2; exit 1; }; \
+	fi
+ifeq ($(DESTDIR),)
+	@if test ! -f "$(unitfile)" && systemctl cat "$(unit)" >/dev/null 2>&1; then \
+	    echo "$(unit) already exists elsewhere" >&2; exit 1; \
+	fi
+endif
+
+install-systemd: systemd/$(unit) check-systemd-paths
+	@test -x build/release/$(NAME) || { echo "run make release first" >&2; exit 1; }
+	@grep -Fxq '$(marker)' systemd/$(unit) || { echo "missing unit marker" >&2; exit 1; }
+	install -DT -m 644 systemd/$(unit) "$(unitfile)"
+	install -DT -m 755 build/release/$(NAME) "$(DESTDIR)$(program)"
+ifeq ($(DESTDIR),)
+	systemctl daemon-reload
+	systemctl enable $(unit)
+	systemctl restart $(unit)
+endif
+
+uninstall-systemd: check-systemd-paths
+ifeq ($(DESTDIR),)
+	if test -f "$(unitfile)"; then systemctl disable --now $(unit); fi
+endif
+	rm -f "$(unitfile)" "$(DESTDIR)$(program)"
+ifeq ($(DESTDIR),)
+	systemctl daemon-reload
+endif
+
+.PHONY: check-systemd-paths install-systemd uninstall-systemd
+EOF
+
+render >> "$name/README.md" <<'EOF'
+
+## Run it as a service
+
+the starter runs in the foreground and waits for `SIGINT` or `SIGTERM`.
+replace the wait in `src/main.c` with your service's work.
+
+    make release
+    sudo make install-systemd
+
+this installs `/usr/local/libexec/@NAME@` and
+`/etc/systemd/system/@NAME@.service`, enables startup at boot and
+starts or restarts the service. edit `systemd/@NAME@.service` to configure
+credentials, network dependencies or writable directories for your program.
+the unit requests a dynamic service account and a read-only system filesystem.
+keep its first line so updates and removal can identify the installed unit.
+
+    systemctl status @NAME@.service
+    journalctl -u @NAME@.service -f
+
+to update after pulling changes, rebuild and reinstall.
+
+    git pull --ff-only && make release && sudo make install-systemd
+
+to stop and disable the service and remove its unit and executable, run
+
+    sudo make uninstall-systemd
+
+data and credentials are left in place. set `DESTDIR` to stage or remove
+the files under another root without calling `systemctl`.
+EOF
+
+write src/main.c <<'EOF'
+#define _POSIX_C_SOURCE 200809L
+
+#include <signal.h>
+#include <stdio.h>
+
+int main(void)
+{
+    sigset_t signals;
+    int      signo;
+
+    if (sigemptyset(&signals) != 0 || sigaddset(&signals, SIGINT) != 0 ||
+        sigaddset(&signals, SIGTERM) != 0 || sigprocmask(SIG_BLOCK, &signals, NULL) != 0)
+        return 1;
+
+    /* Stay in the foreground. Replace the wait with your service's work. */
+    (void)fprintf(stderr, "@NAME@ ready\n");
+    if (sigwait(&signals, &signo) != 0) return 1;
+
+    return 0;
+}
+EOF
+
+else
+
 write src/main.c <<'EOF'
 #include <stdio.h>
 
@@ -234,6 +373,8 @@ int main(void)
     return 0;
 }
 EOF
+
+fi
 
 write tests/test_example.c <<'EOF'
 #include "check.h"

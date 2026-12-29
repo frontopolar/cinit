@@ -5,8 +5,9 @@ start a new C89 project with a `Makefile`, tests, sanitizers,
 
 like `cargo new`, but for C.
 
-    cinit hello          a program
-    cinit --lib counter  a library
+    cinit hello               a program
+    cinit --lib counter       a library
+    cinit --systemd watcher   a foreground service
 
 start names with a lowercase letter. use lowercase letters, digits and
 underscores. programs can also use hyphens. library names become struct
@@ -56,6 +57,33 @@ a library also gets `include/counter/counter.h` for its public header and a
     make clean           remove build/
 
 output goes to `build/debug/` or `build/release/`.
+
+## systemd services
+
+`cinit --systemd watcher` adds `systemd/watcher.service` and two
+`make` targets to the program template. the starter runs in the foreground
+until it receives `SIGINT` or `SIGTERM`. customize the unit for your program's
+credentials, network dependencies and storage.
+
+    cinit --systemd watcher
+    cd watcher
+    make release
+    sudo make install-systemd
+    systemctl status watcher.service
+    journalctl -u watcher.service -f
+    sudo make uninstall-systemd
+
+the install target copies the release binary to `/usr/local/libexec/watcher`
+and the unit to `/etc/systemd/system/watcher.service`, reloads systemd,
+enables startup at boot and starts or restarts the service. rebuild with
+`make release` before reinstalling. the uninstall target stops and disables
+the service and removes only those two files.
+
+keep the first line of the unit file. the targets check this marker to
+avoid changing unrelated services with the same name.
+
+for staging, use `make install-systemd DESTDIR="$pkgdir"`. with `DESTDIR`
+set, both targets skip `systemctl` and operate under the staging root.
 
 ## tests
 

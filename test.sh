@@ -112,4 +112,52 @@ do
     test ! -e "$name"
 done
 
+# Service support is opt-in. Staging must never talk to the host manager.
+test ! -e hello/systemd
+test ! -e counter/systemd
+if "$cinit" --lib --systemd invalid 2> invalid.log; then exit 1; fi
+if "$cinit" --systemd --lib invalid 2> invalid.log; then exit 1; fi
+test ! -e invalid
+"$cinit" --systemd sky-watch
+(
+    cd sky-watch
+    make check
+    mkdir stub
+    cat > stub/systemctl <<'EOF'
+#!/bin/sh
+touch systemctl-called
+exit 1
+EOF
+    chmod +x stub/systemctl
+    export PATH="$PWD/stub:$PATH"
+    unit="$stage/etc/systemd/system/sky-watch.service"
+    binary="$stage/usr/local/libexec/sky-watch"
+
+    if make install-systemd DESTDIR="$stage" > install.log 2>&1; then exit 1; fi
+    grep -q 'make release' install.log
+    test ! -e "$unit"
+    make release
+    make install-systemd DESTDIR="$stage"
+    test -x "$binary"
+    cmp build/release/sky-watch "$binary"
+    cmp systemd/sky-watch.service "$unit"
+    grep -Fxq 'ExecStart=/usr/local/libexec/sky-watch' "$unit"
+    grep -Fxq 'WantedBy=multi-user.target' "$unit"
+    sed 's|^ExecStart=.*|& --foreground|' systemd/sky-watch.service > edited.service
+    mv edited.service systemd/sky-watch.service
+    DESTDIR="$stage" make install-systemd
+    cmp systemd/sky-watch.service "$unit"
+    make uninstall-systemd DESTDIR="$stage"
+    test ! -e "$binary"
+    test ! -e "$unit"
+
+    echo 'unrelated' > "$unit"
+    for target in install-systemd uninstall-systemd
+    do
+        if make "$target" DESTDIR="$stage" > conflict.log 2>&1; then exit 1; fi
+        grep -Fxq 'unrelated' "$unit"
+    done
+    test ! -e systemctl-called
+)
+
 echo "all good"
