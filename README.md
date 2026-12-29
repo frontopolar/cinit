@@ -9,7 +9,8 @@ already set up, like `cargo new` but for c89 and make
 ## install
 
     make install         puts cinit in ~/.local/bin
-    make test            makes a program and a library and runs all their targets
+    make test            generate and test a program and a library
+    make test-compilers  run the suite with both gcc and clang
 
 ## what you get
 
@@ -50,7 +51,12 @@ except `main.o`, a library's tests link the static library
 
 ## needs
 
-gcc, gnu make, clang-format and clang-tidy
+cinit uses a POSIX shell, git and standard command line tools.
+
+generated projects use GNU make and its default C compiler, `cc`.
+gcc and clang both work. use `make CC=clang` to choose one explicitly.
+debug builds need the address and undefined behavior sanitizer runtimes.
+libraries also use `ar`. formatting and linting use clang-format and clang-tidy.
 
 ## license
 
