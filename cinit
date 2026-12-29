@@ -161,7 +161,8 @@ OBJS  = $(patsubst src/%.c, $(BUILD)/%.o, $(wildcard src/*.c))
 TESTS = $(patsubst tests/%.c, $(BUILD)/tests/%, $(wildcard tests/test_*.c))
 FILES = $(wildcard src/*.[ch] tests/*.[ch])
 
-$(BUILD)/$(NAME): $(OBJS)
+# Removing a source changes the directory timestamp, not the remaining objects.
+$(BUILD)/$(NAME): $(OBJS) src
 	$(CC) $(LDFLAGS) $(OBJS) -o $@ $(LDLIBS)
 
 # -MMD writes a .d file next to each .o listing the headers it included
@@ -173,7 +174,7 @@ $(BUILD)/%.o: src/%.c
 
 # a test links every object except main.o, so it can call anything in src
 TEST_OBJS = $(filter-out $(BUILD)/main.o, $(OBJS))
-$(BUILD)/tests/%: tests/%.c $(TEST_OBJS)
+$(BUILD)/tests/%: tests/%.c $(TEST_OBJS) src
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -I src -MMD -MP -MF $@.d -MT $@ $(LDFLAGS) $< $(TEST_OBJS) -o $@ $(LDLIBS)
 
@@ -277,10 +278,12 @@ FILES = $(wildcard include/$(NAME)/*.h src/*.[ch] tests/*.[ch])
 
 all: $(BUILD)/lib$(NAME).a $(BUILD)/lib$(NAME).so
 
-$(BUILD)/lib$(NAME).a: $(OBJS)
-	ar rcs $@ $(OBJS)
+# Watch src for removals and start fresh so ar cannot keep old members.
+$(BUILD)/lib$(NAME).a: $(OBJS) src
+	rm -f $@
+	$(AR) rcs $@ $(OBJS)
 
-$(BUILD)/lib$(NAME).so: $(OBJS)
+$(BUILD)/lib$(NAME).so: $(OBJS) src
 	$(CC) -shared $(LDFLAGS) $(OBJS) -o $@ $(LDLIBS)
 
 # -MMD writes a .d file next to each .o listing the headers it included

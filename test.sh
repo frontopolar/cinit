@@ -35,4 +35,27 @@ do
     )
 done
 
+# Deleting a source must also delete its symbols from every linked output.
+for project in hello counter
+do
+    (
+        cd "$project"
+        case $project in
+            hello)   set -- build/release/hello ;;
+            counter) set -- build/release/libcounter.a build/release/libcounter.so ;;
+        esac
+        echo 'int cinit_retired;' > src/retired.c
+        make release
+        nm "$@" > symbols
+        grep -q ' cinit_retired$' symbols
+        rm src/retired.c
+        make release
+        nm "$@" > symbols
+        if grep -q ' cinit_retired$' symbols; then
+            echo "removed source still present in $project" >&2
+            exit 1
+        fi
+    )
+done
+
 echo "all good"
