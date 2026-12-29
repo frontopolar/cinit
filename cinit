@@ -169,12 +169,13 @@ $(BUILD)/%.o: src/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
--include $(OBJS:.o=.d)
+-include $(OBJS:.o=.d) $(TESTS:=.d)
 
 # a test links every object except main.o, so it can call anything in src
-$(BUILD)/tests/%: tests/%.c $(filter-out $(BUILD)/main.o, $(OBJS))
+TEST_OBJS = $(filter-out $(BUILD)/main.o, $(OBJS))
+$(BUILD)/tests/%: tests/%.c $(TEST_OBJS)
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) -I src $(LDFLAGS) $^ -o $@ $(LDLIBS)
+	$(CC) $(CFLAGS) -I src -MMD -MP -MF $@.d -MT $@ $(LDFLAGS) $< $(TEST_OBJS) -o $@ $(LDLIBS)
 
 release:
 	$(MAKE) MODE=release
@@ -287,12 +288,12 @@ $(BUILD)/%.o: src/%.c
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
 
--include $(OBJS:.o=.d)
+-include $(OBJS:.o=.d) $(TESTS:=.d)
 
 # tests link the static library, the same way a user's program would
 $(BUILD)/tests/%: tests/%.c $(BUILD)/lib$(NAME).a
 	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(LDFLAGS) $^ -o $@ $(LDLIBS)
+	$(CC) $(CFLAGS) -MMD -MP -MF $@.d -MT $@ $(LDFLAGS) $< $(BUILD)/lib$(NAME).a -o $@ $(LDLIBS)
 
 release:
 	$(MAKE) MODE=release
