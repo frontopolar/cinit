@@ -6,6 +6,10 @@ already set up, like `cargo new` but for c89 and make
     cinit hello          a program
     cinit --lib counter  a library
 
+start names with a lowercase letter. use lowercase letters, digits and
+underscores. programs can also use hyphens. library names become struct
+tags, so C89 keywords are reserved.
+
 ## install
 
     make install         puts cinit in ~/.local/bin

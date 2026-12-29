@@ -86,4 +86,23 @@ do
     )
 done
 
+# Project names cannot collide with template parameters, guards or build paths.
+for name in amount free check
+do
+    "$cinit" --lib "$name"
+    (cd "$name" && make && make test)
+done
+"$cinit" tests
+(cd tests && make && make test)
+
+for name in int while bad-name 'two
+lines'
+do
+    if "$cinit" --lib "$name" 2> invalid.log; then
+        echo "accepted invalid library name $name" >&2
+        exit 1
+    fi
+    test ! -e "$name"
+done
+
 echo "all good"

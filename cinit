@@ -28,16 +28,24 @@ fi
 
 name=$1
 
-# a library name ends up in function names, so it has to be a c identifier
-case $kind in
-    bin) pattern='^[a-z][a-z0-9_-]*$' ;;
-    lib) pattern='^[a-z][a-z0-9_]*$' ;;
+# Match the entire argument, including any embedded newline.
+export LC_ALL=C
+case $name in
+    ''|[!a-z]*|*[!a-z0-9_-]*)
+        echo "cinit: start with a lowercase letter and use lowercase letters, digits, _ or -" >&2
+        exit 1 ;;
 esac
 
-if ! echo "$name" | grep -q "$pattern"
+# A library name becomes a struct tag, so it has to be a C89 identifier.
+if [ "$kind" = lib ]
 then
-    echo "cinit: '$name' isn't a good $kind name, use lowercase letters, digits and _" >&2
-    exit 1
+    case $name in
+        *-*|auto|break|case|char|const|continue|default|do|double|else|enum|extern|\
+        float|for|goto|if|int|long|register|return|short|signed|sizeof|static|\
+        struct|switch|typedef|union|unsigned|void|volatile|while)
+            echo "cinit: '$name' cannot be a C89 library identifier" >&2
+            exit 1 ;;
+    esac
 fi
 
 if [ -e "$name" ]
@@ -158,7 +166,7 @@ endif
 
 BUILD = build/$(MODE)
 OBJS  = $(patsubst src/%.c, $(BUILD)/%.o, $(wildcard src/*.c))
-TESTS = $(patsubst tests/%.c, $(BUILD)/tests/%, $(wildcard tests/test_*.c))
+TESTS = $(patsubst tests/%.c, $(BUILD)/.tests/%, $(wildcard tests/test_*.c))
 FILES = $(wildcard src/*.[ch] tests/*.[ch])
 
 # Removing a source changes the directory timestamp, not the remaining objects.
@@ -174,7 +182,7 @@ $(BUILD)/%.o: src/%.c
 
 # a test links every object except main.o, so it can call anything in src
 TEST_OBJS = $(filter-out $(BUILD)/main.o, $(OBJS))
-$(BUILD)/tests/%: tests/%.c $(TEST_OBJS) src
+$(BUILD)/.tests/%: tests/%.c $(TEST_OBJS) src
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -I src -MMD -MP -MF $@.d -MT $@ $(LDFLAGS) $< $(TEST_OBJS) -o $@ $(LDLIBS)
 
@@ -274,7 +282,7 @@ endif
 
 BUILD = build/$(MODE)
 OBJS  = $(patsubst src/%.c, $(BUILD)/%.o, $(wildcard src/*.c))
-TESTS = $(patsubst tests/%.c, $(BUILD)/tests/%, $(wildcard tests/test_*.c))
+TESTS = $(patsubst tests/%.c, $(BUILD)/.tests/%, $(wildcard tests/test_*.c))
 FILES = $(wildcard include/$(NAME)/*.h src/*.[ch] tests/*.[ch])
 
 all: $(BUILD)/lib$(NAME).a $(BUILD)/lib$(NAME).so
@@ -295,7 +303,7 @@ $(BUILD)/%.o: src/%.c
 -include $(OBJS:.o=.d) $(TESTS:=.d)
 
 # tests link the static library, the same way a user's program would
-$(BUILD)/tests/%: tests/%.c $(BUILD)/lib$(NAME).a
+$(BUILD)/.tests/%: tests/%.c $(BUILD)/lib$(NAME).a
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -MMD -MP -MF $@.d -MT $@ $(LDFLAGS) $< $(BUILD)/lib$(NAME).a -o $@ $(LDLIBS)
 
@@ -377,18 +385,18 @@ use it from another project with
 EOF
 
 write include/@NAME@/@NAME@.h <<'EOF'
-#ifndef @UPPER@_H
-#define @UPPER@_H
+#ifndef @UPPER@_H_INCLUDED
+#define @UPPER@_H_INCLUDED
 
 /* the library's whole state lives in here. its fields are private to
    src/, callers only ever hold a pointer to one */
 struct @NAME@;
 
 struct @NAME@* @NAME@_create(void);
-void @NAME@_destroy(struct @NAME@* @NAME@);
+void @NAME@_destroy(struct @NAME@* self);
 
-void @NAME@_add(struct @NAME@* @NAME@, long amount);
-long @NAME@_total(struct @NAME@* @NAME@);
+void @NAME@_add(struct @NAME@* self, long amount);
+long @NAME@_total(struct @NAME@* self);
 
 #endif
 EOF
@@ -408,19 +416,19 @@ struct @NAME@* @NAME@_create(void)
     return calloc(1, sizeof(struct @NAME@));
 }
 
-void @NAME@_destroy(struct @NAME@* @NAME@)
+void @NAME@_destroy(struct @NAME@* self)
 {
-    free(@NAME@);
+    free(self);
 }
 
-void @NAME@_add(struct @NAME@* @NAME@, long amount)
+void @NAME@_add(struct @NAME@* self, long amount)
 {
-    @NAME@->total += amount;
+    self->total += amount;
 }
 
-long @NAME@_total(struct @NAME@* @NAME@)
+long @NAME@_total(struct @NAME@* self)
 {
-    return @NAME@->total;
+    return self->total;
 }
 EOF
 
@@ -431,16 +439,16 @@ write tests/test_@NAME@.c <<'EOF'
 
 int main(void)
 {
-    struct @NAME@* @NAME@ = @NAME@_create();
+    struct @NAME@* self = @NAME@_create();
 
-    CHECK(@NAME@ != NULL);
-    CHECK(@NAME@_total(@NAME@) == 0);
+    CHECK(self != NULL);
+    CHECK(@NAME@_total(self) == 0);
 
-    @NAME@_add(@NAME@, 2);
-    @NAME@_add(@NAME@, 3);
-    CHECK(@NAME@_total(@NAME@) == 5);
+    @NAME@_add(self, 2);
+    @NAME@_add(self, 3);
+    CHECK(@NAME@_total(self) == 5);
 
-    @NAME@_destroy(@NAME@);
+    @NAME@_destroy(self);
 
     return CHECKS_RESULT;
 }
