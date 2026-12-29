@@ -62,8 +62,12 @@ output goes to `build/debug/` or `build/release/`.
 
 `cinit --systemd watcher` adds `systemd/watcher.service` and two
 `make` targets to the program template. the starter runs in the foreground
-until it receives `SIGINT` or `SIGTERM`. customize the unit for your program's
-credentials, network dependencies and storage.
+until it receives `SIGINT` or `SIGTERM`.
+
+the service starts without waiting for the network by default. uncomment
+both `Wants=` and `After=` in `systemd/watcher.service` to wait for
+`network-online.target`. the generated `README.md` covers boot targets,
+restart settings, writable storage and how to apply unit changes.
 
     cinit --systemd watcher
     cd watcher
@@ -75,8 +79,9 @@ credentials, network dependencies and storage.
 
 the install target copies the release binary to `/usr/local/libexec/watcher`
 and the unit to `/etc/systemd/system/watcher.service`, reloads systemd,
-enables startup at boot and starts or restarts the service. rebuild with
-`make release` before reinstalling. the uninstall target stops and disables
+enables startup at boot and starts or restarts the service. after editing
+the unit, rerun `sudo make install-systemd`. if the code changed, run
+`make release` first. the uninstall target stops and disables
 the service and removes only those two files.
 
 each install runs `systemctl reenable` to refresh the unit's boot links.

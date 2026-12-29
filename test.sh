@@ -147,6 +147,9 @@ EOF
     cmp systemd/sky-watch.service "$unit"
     grep -Fxq 'ExecStart=/usr/local/libexec/sky-watch' "$unit"
     grep -Fxq 'WantedBy=multi-user.target' "$unit"
+    grep -Fxq '#Wants=network-online.target' "$unit"
+    grep -Fxq '#After=network-online.target' "$unit"
+    if grep -Eq '^(Wants|After)=network-online[.]target' "$unit"; then exit 1; fi
     sed 's|^ExecStart=.*|& --foreground|' systemd/sky-watch.service > edited.service
     mv edited.service systemd/sky-watch.service
     DESTDIR="$stage" make install-systemd

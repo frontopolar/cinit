@@ -247,6 +247,10 @@ write systemd/@NAME@.service <<'EOF'
 [Unit]
 Description=@NAME@
 
+# Uncomment both lines to wait for network configuration at startup.
+#Wants=network-online.target
+#After=network-online.target
+
 [Service]
 Type=exec
 ExecStart=/usr/local/libexec/@NAME@
@@ -318,16 +322,41 @@ replace the wait in `src/main.c` with your service's work.
 
 this installs `/usr/local/libexec/@NAME@` and
 `/etc/systemd/system/@NAME@.service`, enables startup at boot and
-starts or restarts the service. edit `systemd/@NAME@.service` to configure
-credentials, network dependencies or writable directories for your program.
-the unit requests a dynamic service account and a read-only system filesystem.
-keep its first line so updates and removal can identify the installed unit.
-
-each install resets boot links to match the unit's `[Install]` section.
-list all desired targets in `WantedBy=` so they survive updates.
+starts or restarts the service. check its status and follow its logs with
 
     systemctl status @NAME@.service
     journalctl -u @NAME@.service -f
+
+### Service configuration
+
+edit `systemd/@NAME@.service` in this project. keep the first line so the
+install and uninstall targets can identify the unit.
+
+- in `[Unit]`, set `Description=` to a short description of the service.
+  if it needs networking at startup, uncomment both `Wants=` and `After=`.
+  `Wants=` pulls in `network-online.target` and `After=` orders the service
+  after it. the wait depends on the host's network manager. retry failed
+  connections in your program even when the network is up.
+- in `[Service]`, `Restart=on-failure` restarts the program after a failure.
+  change `RestartSec=5s` to adjust the delay.
+- in `[Install]`, `WantedBy=multi-user.target` starts the service during
+  normal boot. list all desired targets here. each install resets boot
+  links to match this section.
+
+`DynamicUser=yes` requests a temporary service account. `ProtectHome=yes`
+blocks access to home directories and `ProtectSystem=strict` makes most
+of the filesystem read-only. for persistent data, add this to `[Service]`
+
+    StateDirectory=@NAME@
+
+systemd creates a writable `/var/lib/@NAME@` and passes its path to the
+program in `$STATE_DIRECTORY`.
+
+after editing only the unit, run `sudo make install-systemd` again. it
+copies the files, reloads systemd, refreshes boot links and restarts the
+service.
+
+### Update or remove the service
 
 to update after pulling changes, rebuild and reinstall.
 
