@@ -290,7 +290,7 @@ install-systemd: systemd/$(unit) check-systemd-paths
 	install -DT -m 755 build/release/$(NAME) "$(DESTDIR)$(program)"
 ifeq ($(DESTDIR),)
 	systemctl daemon-reload
-	systemctl enable $(unit)
+	systemctl reenable $(unit)
 	systemctl restart $(unit)
 endif
 
@@ -322,6 +322,9 @@ starts or restarts the service. edit `systemd/@NAME@.service` to configure
 credentials, network dependencies or writable directories for your program.
 the unit requests a dynamic service account and a read-only system filesystem.
 keep its first line so updates and removal can identify the installed unit.
+
+each install resets boot links to match the unit's `[Install]` section.
+list all desired targets in `WantedBy=` so they survive updates.
 
     systemctl status @NAME@.service
     journalctl -u @NAME@.service -f

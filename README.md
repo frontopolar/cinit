@@ -79,6 +79,10 @@ enables startup at boot and starts or restarts the service. rebuild with
 `make release` before reinstalling. the uninstall target stops and disables
 the service and removes only those two files.
 
+each install runs `systemctl reenable` to refresh the unit's boot links.
+put extra targets in `WantedBy=` because reinstalling can remove links
+added by hand.
+
 keep the first line of the unit file. the targets check this marker to
 avoid changing unrelated services with the same name.
 

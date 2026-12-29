@@ -137,6 +137,10 @@ EOF
     grep -q 'make release' install.log
     test ! -e "$unit"
     make release
+    # Inspect the live recipe without touching the host. A plain enable
+    # leaves stale target links when WantedBy changes between installs.
+    make -n install-systemd DESTDIR= > install.plan
+    grep -Fxq 'systemctl reenable sky-watch.service' install.plan
     make install-systemd DESTDIR="$stage"
     test -x "$binary"
     cmp build/release/sky-watch "$binary"
