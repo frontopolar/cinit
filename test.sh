@@ -5,11 +5,20 @@
 
 set -e
 
-cinit=$(pwd)/cinit
+root=$(pwd)
+cinit=$root/cinit
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 
 cd "$dir"
+
+# Keep even an incorrectly staged install inside the temporary directory.
+prefix="$dir/prefix"
+stage="$dir/package root"
+make -C "$root" install PREFIX="$prefix" DESTDIR="$stage"
+test -x "$stage$prefix/bin/cinit"
+make -C "$root" uninstall PREFIX="$prefix" DESTDIR="$stage"
+test ! -e "$stage$prefix/bin/cinit"
 
 "$cinit" hello
 "$cinit" --lib counter
@@ -23,7 +32,14 @@ cd "$dir"
     test -f build/debug/libcounter.so
     make
     make release
-    make install PREFIX="$dir/usr"
+    DESTDIR="$stage" make install PREFIX="$prefix"
+    test -f "$stage$prefix/include/counter/counter.h"
+    test -f "$stage$prefix/lib/libcounter.a"
+    test -f "$stage$prefix/lib/libcounter.so"
+    test -f "$stage$prefix/lib/pkgconfig/counter.pc"
+    test ! -e "$prefix"
+    DESTDIR="$stage" make uninstall PREFIX="$prefix"
+    test ! -e "$stage$prefix/lib/libcounter.so"
 )
 
 # A test-only header must invalidate the executable that included it.

@@ -1,4 +1,5 @@
-PREFIX = $(HOME)/.local
+PREFIX ?= $(HOME)/.local
+bindir = $(DESTDIR)$(PREFIX)/bin
 
 test:
 	sh test.sh
@@ -8,10 +9,10 @@ test-compilers:
 	$(MAKE) test CC=clang
 
 install:
-	install -d $(PREFIX)/bin
-	install -m 755 cinit $(PREFIX)/bin/cinit
+	install -d "$(bindir)"
+	install -m 755 cinit "$(bindir)/cinit"
 
 uninstall:
-	rm -f $(PREFIX)/bin/cinit
+	rm -f "$(bindir)/cinit"
 
 .PHONY: test test-compilers install uninstall

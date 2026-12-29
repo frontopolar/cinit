@@ -258,8 +258,9 @@ CFLAGS = -ansi -pedantic-errors -Wall -Wextra -Werror -Wshadow -Wconversion -Wst
 LDLIBS =
 
 # where make install puts things, DESTDIR is for packagers staging an install
-PREFIX = /usr/local
-DESTDIR =
+PREFIX ?= /usr/local
+includedir = $(DESTDIR)$(PREFIX)/include/$(NAME)
+libdir = $(DESTDIR)$(PREFIX)/lib
 
 # make is a debug build with the sanitizers on, make release is the fast one
 MODE = debug
@@ -322,15 +323,15 @@ $(NAME).pc: $(NAME).pc.in
 # installs the release build, never the sanitized one
 install: $(NAME).pc
 	$(MAKE) MODE=release
-	install -d $(DESTDIR)$(PREFIX)/include/$(NAME) $(DESTDIR)$(PREFIX)/lib/pkgconfig
-	install -m 644 include/$(NAME)/*.h $(DESTDIR)$(PREFIX)/include/$(NAME)
-	install -m 644 build/release/lib$(NAME).a build/release/lib$(NAME).so $(DESTDIR)$(PREFIX)/lib
-	install -m 644 $(NAME).pc $(DESTDIR)$(PREFIX)/lib/pkgconfig
+	install -d "$(includedir)" "$(libdir)/pkgconfig"
+	install -m 644 include/$(NAME)/*.h "$(includedir)"
+	install -m 644 build/release/lib$(NAME).a build/release/lib$(NAME).so "$(libdir)"
+	install -m 644 $(NAME).pc "$(libdir)/pkgconfig"
 	rm $(NAME).pc
 
 uninstall:
-	rm -rf $(DESTDIR)$(PREFIX)/include/$(NAME)
-	rm -f $(DESTDIR)$(PREFIX)/lib/lib$(NAME).a $(DESTDIR)$(PREFIX)/lib/lib$(NAME).so $(DESTDIR)$(PREFIX)/lib/pkgconfig/$(NAME).pc
+	rm -rf "$(includedir)"
+	rm -f "$(libdir)/lib$(NAME).a" "$(libdir)/lib$(NAME).so" "$(libdir)/pkgconfig/$(NAME).pc"
 
 clean:
 	rm -rf build $(NAME).pc

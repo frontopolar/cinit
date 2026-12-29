@@ -12,6 +12,10 @@ already set up, like `cargo new` but for c89 and make
     make test            generate and test a program and a library
     make test-compilers  run the suite with both gcc and clang
 
+stage cinit or a generated library for packaging with
+`make install PREFIX=/usr DESTDIR="$pkgdir"`. the staging directory is
+only used for copying files. the installed prefix stays `/usr`.
+
 ## what you get
 
     hello/
