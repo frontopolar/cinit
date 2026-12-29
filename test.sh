@@ -41,8 +41,15 @@ test ! -e "$stage$prefix/bin/cinit"
     grep -Fxq "prefix=$prefix" "$pc"
     grep -Fxq "Version: 1.2.3" "$pc"
     test ! -e "$prefix"
+    headers="$stage$prefix/include/counter"
+    echo 'unrelated' > "$headers/other.h"
     DESTDIR="$stage" make uninstall PREFIX="$prefix"
     test ! -e "$stage$prefix/lib/libcounter.so"
+    test ! -e "$headers/counter.h"
+    grep -Fxq 'unrelated' "$headers/other.h"
+    rm "$headers/other.h"
+    DESTDIR="$stage" make uninstall PREFIX="$prefix"
+    test ! -d "$headers"
 )
 
 # A test-only header must invalidate the executable that included it.

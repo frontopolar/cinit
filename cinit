@@ -338,7 +338,10 @@ install: $(NAME).pc
 	rm $(NAME).pc
 
 uninstall:
-	rm -rf "$(includedir)"
+	@for header in include/$(NAME)/*.h; do \
+	    rm -f "$(includedir)/$${header##*/}" || exit 1; \
+	done
+	@rmdir "$(includedir)" 2>/dev/null || :
 	rm -f "$(libdir)/lib$(NAME).a" "$(libdir)/lib$(NAME).so" "$(libdir)/pkgconfig/$(NAME).pc"
 
 clean:
