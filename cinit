@@ -197,7 +197,7 @@ lint:
 	clang-tidy --quiet $(FILES) -- -ansi -I src
 
 # everything ci would run
-check: check-fmt lint test
+check: $(BUILD)/$(NAME) check-fmt lint test
 
 clean:
 	rm -rf build
@@ -213,7 +213,7 @@ write README.md <<'EOF'
     make run ARGS="..."  build and run
     make test            build and run every tests/test_*.c
     make fmt             format everything with clang-format
-    make check           check formatting, lint, and test
+    make check           build, check formatting, lint, and test
 
 binaries land in `build/debug/` and `build/release/`.
 EOF
@@ -314,7 +314,7 @@ lint:
 	clang-tidy --quiet $(FILES) -- -ansi -I include
 
 # everything ci would run
-check: check-fmt lint test
+check: all check-fmt lint test
 
 $(NAME).pc: $(NAME).pc.in
 	sed -e 's|@PREFIX@|$(PREFIX)|' -e 's|@VERSION@|$(VERSION)|' $(NAME).pc.in > $@
@@ -357,7 +357,7 @@ write README.md <<'EOF'
     make release         optimized build
     make test            build and run every tests/test_*.c against the library
     make fmt             format everything with clang-format
-    make check           check formatting, lint, and test
+    make check           build, check formatting, lint, and test
     make install         install the release build to PREFIX (/usr/local)
 
 use it from another project with

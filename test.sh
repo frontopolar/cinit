@@ -14,8 +14,17 @@ cd "$dir"
 "$cinit" hello
 "$cinit" --lib counter
 
-(cd hello && make && make release && make run && make check)
-(cd counter && make && make release && make check && make install PREFIX="$dir/usr")
+# Run check first so a previous build cannot hide a missing link step.
+(cd hello && make check && test -x build/debug/hello && make && make release && make run)
+(
+    cd counter
+    make check
+    test -f build/debug/libcounter.a
+    test -f build/debug/libcounter.so
+    make
+    make release
+    make install PREFIX="$dir/usr"
+)
 
 # A test-only header must invalidate the executable that included it.
 for project in hello counter

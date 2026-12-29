@@ -36,7 +36,7 @@ a library also gets `include/counter/counter.h` for its public header and a
     make fmt             clang-format everything
     make check-fmt       fail if anything isn't formatted
     make lint            clang-tidy, bug finding checks only
-    make check           check-fmt, lint and test
+    make check           build, check-fmt, lint and test
     make install         install the release build (libraries only)
     make clean           remove build/
 
