@@ -317,6 +317,8 @@ lint:
 # everything ci would run
 check: all check-fmt lint test
 
+# PREFIX and VERSION can change without touching the template.
+.PHONY: $(NAME).pc
 $(NAME).pc: $(NAME).pc.in
 	sed -e 's|@PREFIX@|$(PREFIX)|' -e 's|@VERSION@|$(VERSION)|' $(NAME).pc.in > $@
 

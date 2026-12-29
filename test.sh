@@ -32,11 +32,14 @@ test ! -e "$stage$prefix/bin/cinit"
     test -f build/debug/libcounter.so
     make
     make release
-    DESTDIR="$stage" make install PREFIX="$prefix"
+    make counter.pc PREFIX=/old VERSION=0.0.1
+    DESTDIR="$stage" make install PREFIX="$prefix" VERSION=1.2.3
     test -f "$stage$prefix/include/counter/counter.h"
     test -f "$stage$prefix/lib/libcounter.a"
     test -f "$stage$prefix/lib/libcounter.so"
-    test -f "$stage$prefix/lib/pkgconfig/counter.pc"
+    pc="$stage$prefix/lib/pkgconfig/counter.pc"
+    grep -Fxq "prefix=$prefix" "$pc"
+    grep -Fxq "Version: 1.2.3" "$pc"
     test ! -e "$prefix"
     DESTDIR="$stage" make uninstall PREFIX="$prefix"
     test ! -e "$stage$prefix/lib/libcounter.so"
