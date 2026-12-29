@@ -65,6 +65,7 @@ generated projects use GNU make and its default C compiler, `cc`.
 gcc and clang both work. use `make CC=clang` to choose one explicitly.
 debug builds need the address and undefined behavior sanitizer runtimes.
 libraries also use `ar`. formatting and linting use clang-format and clang-tidy.
+the templates are tested with clang-format 19 and 20 and clang-tidy 19.
 
 ## license
 

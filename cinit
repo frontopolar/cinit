@@ -90,9 +90,7 @@ AllowShortLoopsOnASingleLine: true
 AllowShortFunctionsOnASingleLine: None
 AllowShortBlocksOnASingleLine: Never
 AllowShortCaseLabelsOnASingleLine: true
-AlignConsecutiveDeclarations:
-  Enabled: true
-  AlignFunctionDeclarations: false
+AlignConsecutiveDeclarations: true
 AlignConsecutiveMacros: true
 AlignTrailingComments:
   Kind: Leave
@@ -393,9 +391,11 @@ write include/@NAME@/@NAME@.h <<'EOF'
 struct @NAME@;
 
 struct @NAME@* @NAME@_create(void);
+
 void @NAME@_destroy(struct @NAME@* self);
 
 void @NAME@_add(struct @NAME@* self, long amount);
+
 long @NAME@_total(struct @NAME@* self);
 
 #endif
